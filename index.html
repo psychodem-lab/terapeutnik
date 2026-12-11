@@ -1536,8 +1536,8 @@ function renderAppointmentCalendar() {
                 html += `<div class="text-xs font-bold ${highlight ? 'text-indigo-600' : 'text-slate-500'} mb-1">${d}</div>`;
 
 
-                const visibleApps = apps.slice(0, 3);
-                const overflow = apps.length - 3;
+                const visibleApps = apps.slice(0, 2);
+                const overflow = apps.length - 2;
                 visibleApps.forEach(a => {
                     const time = new Date(a.start_time).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
                     const shortName = formatShortName(a);
