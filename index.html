@@ -107,6 +107,9 @@
             body #dayModal>div{max-width:none;border-radius:24px 24px 0 0;padding-bottom:env(safe-area-inset-bottom)}
         }
         @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+        .bg-rose-50 { background-color: #fff1f2 !important; }
+        .border-rose-200 { border-color: #ffe4e6 !important; }
+        .text-rose-500 { color: #f43f5e !important; }
     </style>
 </head>
 <body class="bg-slate-50 min-h-screen text-slate-800 font-sans">
@@ -534,6 +537,7 @@
 
         function initializeAppUI() {
             normalizeData();
+            loadCustomDaysOff();
             // Ustawienie domyślnego miesiąca (bieżącego) w filtrze wizyt
             const today = new Date();
             const yyyy = today.getFullYear();
@@ -1243,6 +1247,87 @@
             recognition.onend = () => btn.classList.remove('recording');
         }
 
+        // --- ŚWIĘTA I DNI WOLNE (POLSKA) ---
+
+        function getEasterSunday(year) {
+            const a = year % 19;
+            const b = Math.floor(year / 100);
+            const c = year % 100;
+            const d = Math.floor(b / 4);
+            const e = b % 4;
+            const f = Math.floor((b + 8) / 25);
+            const g = Math.floor((b - f + 1) / 3);
+            const h = (19 * a + b - d - g + 15) % 30;
+            const i = Math.floor(c / 4);
+            const k = c % 4;
+            const l = (32 + 2 * e + 2 * i - h - k) % 7;
+            const m = Math.floor((a + 11 * h + 22 * l) / 451);
+            const month = Math.floor((h + l - 7 * m + 114) / 31);
+            const day = ((h + l - 7 * m + 114) % 31) + 1;
+            return new Date(year, month - 1, day);
+        }
+
+        function addDays(date, days) {
+            const d = new Date(date);
+            d.setDate(d.getDate() + days);
+            return d;
+        }
+
+        function dateKey(date) {
+            return date.getFullYear() + '-' +
+                String(date.getMonth() + 1).padStart(2, '0') + '-' +
+                String(date.getDate()).padStart(2, '0');
+        }
+
+        function getPolishHolidays(year) {
+            const easter = getEasterSunday(year);
+            const holidays = {};
+
+            const fixed = [
+                ['01-01', 'Nowy Rok'],
+                ['01-06', 'Święto Trzech Króli'],
+                ['05-01', 'Święto Pracy'],
+                ['05-03', 'Święto Konstytucji 3 Maja'],
+                ['08-15', 'Wniebowzięcie NMP'],
+                ['11-01', 'Wszystkich Świętych'],
+                ['11-11', 'Narodowe Święto Niepodległości'],
+                ['12-25', 'Boże Narodzenie'],
+                ['12-26', 'Drugi dzień Bożego Narodzenia'],
+            ];
+            fixed.forEach(([md, name]) => {
+                holidays[year + '-' + md] = name;
+            });
+
+            holidays[dateKey(easter)] = 'Niedziela Wielkanocna';
+            holidays[dateKey(addDays(easter, 1))] = 'Poniedziałek Wielkanocny';
+            holidays[dateKey(addDays(easter, 60))] = 'Boże Ciało';
+
+            return holidays;
+        }
+
+        let customDaysOff = {};
+
+        function loadCustomDaysOff() {
+            try {
+                const raw = localStorage.getItem('therapistDaysOff');
+                if (raw) customDaysOff = JSON.parse(raw);
+            } catch (e) {}
+        }
+
+        function saveCustomDaysOff() {
+            localStorage.setItem('therapistDaysOff', JSON.stringify(customDaysOff));
+        }
+
+        function isDayOff(dateStr) {
+            return !!getPolishHolidays(new Date(dateStr).getFullYear())[dateStr] ||
+                !!customDaysOff[dateStr];
+        }
+
+        function getDayOffLabel(dateStr) {
+            return getPolishHolidays(new Date(dateStr).getFullYear())[dateStr] ||
+                customDaysOff[dateStr] || null;
+        }
+
         // --- WIZYTY ---
         const searchAppInput = document.getElementById('search-app-patient');
         const searchResultsDiv = document.getElementById('patientSearchResults');
@@ -1278,6 +1363,18 @@
             const date = document.getElementById('new-app-date').value;
             const notes = document.getElementById('new-app-notes').value;
             if (!pName || !date) return alert("Uzupełnij dane!");
+
+            const dateOnly = date.split('T')[0];
+            const dayOffLabel = getDayOffLabel(dateOnly);
+            const d = new Date(dateOnly);
+            const isSunday = d.getDay() === 0;
+
+            if (dayOffLabel || isSunday) {
+                const msg = dayOffLabel
+                    ? `Ten dzień (${dayOffLabel}) jest wolny od pracy. Czy na pewno chcesz umówić wizytę?`
+                    : 'Niedziela jest dniem wolnym. Czy na pewno chcesz umówić wizytę?';
+                if (!confirm(msg)) return;
+            }
 
             if (id) {
                 const app = db.appointments.find(a => a.id === id);
@@ -1416,10 +1513,29 @@ function renderAppointmentCalendar() {
             weekDays.forEach(w => { html += `<div class="text-[10px] font-black uppercase tracking-widest text-slate-400 py-1">${w}</div>`; });
             for (let i = 0; i < startWeekday; i++) html += '<div></div>';
             for (let d = 1; d <= daysInMonth; d++) {
+                const dayDate = new Date(year, month - 1, d);
+                const dayKey = dateKey(dayDate);
+                const isSunday = dayDate.getDay() === 0;
+                const isSaturday = dayDate.getDay() === 6;
+                const holidayLabel = getDayOffLabel(dayKey);
+
                 const apps = (byDay[d] || []).slice().sort((a,b) => new Date(a.start_time) - new Date(b.start_time));
                 const highlight = isToday(year, month, d);
-                html += `<div onclick="showDayAppointments(${year}, ${month}, ${d})" class="min-h-[70px] md:min-h-[90px] rounded-xl border p-1 md:p-2 text-left cursor-pointer hover:border-indigo-300 transition ${apps.length ? 'bg-indigo-50/40 border-indigo-100' : 'border-slate-100'} ${highlight ? 'ring-2 ring-indigo-400' : ''}">`;
+
+                let dayClasses = 'min-h-[70px] md:min-h-[90px] rounded-xl border p-1 md:p-2 text-left cursor-pointer hover:border-indigo-300 transition';
+                if (apps.length) dayClasses += ' bg-indigo-50/40 border-indigo-100';
+                else dayClasses += ' border-slate-100';
+                if (highlight) dayClasses += ' ring-2 ring-indigo-400';
+                if (holidayLabel) dayClasses += ' bg-rose-50 border-rose-200';
+                else if (isSunday) dayClasses += ' bg-slate-100/50 text-slate-400';
+                else if (isSaturday) dayClasses += ' bg-slate-50/30';
+
+                const titleAttr = holidayLabel ? ` title="Dzień wolny: ${escapeHTML(holidayLabel)}"` : '';
+
+                html += `<div onclick="showDayAppointments(${year}, ${month}, ${d})" class="${dayClasses}"${titleAttr}>`;
                 html += `<div class="text-xs font-bold ${highlight ? 'text-indigo-600' : 'text-slate-500'} mb-1">${d}</div>`;
+
+
                 const visibleApps = apps.slice(0, 3);
                 const overflow = apps.length - 3;
                 visibleApps.forEach(a => {
